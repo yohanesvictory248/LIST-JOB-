@@ -1,0 +1,1074 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Job Order & List Order Manager</title>
+    <!-- Tailwind CSS via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons via CDN -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- SheetJS (XLSX) via CDN untuk membaca & menulis file Excel/CSV nyata -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+        }
+
+        /* Custom scrollbar agar lebih rapi */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Aturan Cetak (Print SPK) */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #printArea, #printArea * {
+                visibility: visible;
+            }
+            #printArea {
+                position: fixed;
+                left: 0;
+                top: 0;
+                width: 100%;
+                background: white !important;
+                color: black !important;
+                padding: 20px;
+                box-shadow: none !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- Toast Notification Container -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Header / Navbar -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between py-4 gap-4">
+                <div class="flex items-center gap-3">
+                    <div class="bg-blue-600 text-white p-2.5 rounded-xl shadow-sm">
+                        <i data-lucide="clipboard-list" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-bold text-slate-900 tracking-tight">Sistem Manajemen Job Order</h1>
+                        <p class="text-xs text-slate-500">Portal Input, Impor Excel/CSV & Monitoring SPK</p>
+                    </div>
+                </div>
+                
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <button onclick="resetSampleData()" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors" title="Kembalikan data contoh awal">
+                        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                        <span>Reset Contoh</span>
+                    </button>
+                    <button onclick="exportToExcel()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors">
+                        <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                        <span>Export Excel</span>
+                    </button>
+                    <button onclick="openFormModal()" class="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors">
+                        <i data-lucide="plus" class="w-4 h-4"></i>
+                        <span>Buat Job Order</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- 1. KPI Summary Cards -->
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Order</p>
+                    <h3 id="kpiTotal" class="text-2xl sm:text-3xl font-bold text-slate-900 mt-1">0</h3>
+                </div>
+                <div class="p-3 bg-blue-50 text-blue-600 rounded-xl">
+                    <i data-lucide="layers" class="w-6 h-6"></i>
+                </div>
+            </div>
+
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Pending</p>
+                    <h3 id="kpiPending" class="text-2xl sm:text-3xl font-bold text-amber-600 mt-1">0</h3>
+                </div>
+                <div class="p-3 bg-amber-50 text-amber-600 rounded-xl">
+                    <i data-lucide="clock" class="w-6 h-6"></i>
+                </div>
+            </div>
+
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">On Progress</p>
+                    <h3 id="kpiProgress" class="text-2xl sm:text-3xl font-bold text-indigo-600 mt-1">0</h3>
+                </div>
+                <div class="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
+                    <i data-lucide="loader-2" class="w-6 h-6"></i>
+                </div>
+            </div>
+
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Selesai</p>
+                    <h3 id="kpiDone" class="text-2xl sm:text-3xl font-bold text-emerald-600 mt-1">0</h3>
+                </div>
+                <div class="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+                    <i data-lucide="check-circle-2" class="w-6 h-6"></i>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. Area Upload File / Impor List Order -->
+        <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="p-5 sm:p-6">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                    <div>
+                        <h2 class="text-base font-semibold text-slate-900 flex items-center gap-2">
+                            <i data-lucide="upload-cloud" class="w-5 h-5 text-blue-600"></i>
+                            Impor List Order Massal (Excel / CSV)
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-0.5">Unggah file <span class="font-medium text-slate-700">.xlsx, .xls, atau .csv</span> untuk memasukkan banyak Job Order sekaligus. Struktur kolom dapat disesuaikan dengan template Anda nanti.</p>
+                    </div>
+                    <button onclick="downloadTemplate()" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors shrink-0">
+                        <i data-lucide="download" class="w-4 h-4"></i>
+                        <span>Download Contoh Template (.xlsx)</span>
+                    </button>
+                </div>
+
+                <!-- Dropzone -->
+                <div id="dropZone" class="border-2 border-dashed border-slate-300 hover:border-blue-500 bg-slate-50/70 hover:bg-blue-50/40 rounded-xl p-6 text-center transition-all cursor-pointer group">
+                    <input type="file" id="fileInput" accept=".xlsx, .xls, .csv" class="hidden">
+                    <div class="flex flex-col items-center justify-center space-y-2">
+                        <div class="p-3 bg-white rounded-full shadow-sm border border-slate-200 group-hover:scale-105 transition-transform text-blue-600">
+                            <i data-lucide="file-up" class="w-6 h-6"></i>
+                        </div>
+                        <div class="text-sm text-slate-700 font-medium">
+                            Seret & lepas file Anda di sini, atau <span class="text-blue-600 underline">klik untuk memilih file</span>
+                        </div>
+                        <p class="text-xs text-slate-400">Mendukung format Excel (.xlsx, .xls) dan CSV (.csv)</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. Filter, Pencarian & Tabel List Order -->
+        <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <!-- Toolbar Filter & Search -->
+            <div class="p-4 sm:p-5 border-b border-slate-200 bg-slate-50/50 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div class="relative flex-grow max-w-md">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                    <input type="text" id="searchInput" placeholder="Cari No. JO, Klien/Dept, Pekerjaan, atau PIC..." class="w-full pl-10 pr-4 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                </div>
+
+                <div class="flex flex-wrap items-center gap-3">
+                    <div class="flex items-center gap-2">
+                        <label for="filterStatus" class="text-xs font-medium text-slate-600">Status:</label>
+                        <select id="filterStatus" class="text-sm bg-white border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <option value="ALL">Semua Status</option>
+                            <option value="Pending">Pending</option>
+                            <option value="On Progress">On Progress</option>
+                            <option value="Selesai">Selesai</option>
+                        </select>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <label for="filterPriority" class="text-xs font-medium text-slate-600">Prioritas:</label>
+                        <select id="filterPriority" class="text-sm bg-white border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <option value="ALL">Semua Prioritas</option>
+                            <option value="Urgent">Urgent</option>
+                            <option value="High">High</option>
+                            <option value="Normal">Normal</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Responsive Table Container -->
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                            <th class="py-3.5 px-4 whitespace-nowrap">No. JO & Tgl</th>
+                            <th class="py-3.5 px-4">Klien / Departemen</th>
+                            <th class="py-3.5 px-4">Jenis Pekerjaan / Item</th>
+                            <th class="py-3.5 px-4 whitespace-nowrap">PIC / Teknisi</th>
+                            <th class="py-3.5 px-4 whitespace-nowrap">Prioritas</th>
+                            <th class="py-3.5 px-4 whitespace-nowrap">Deadline</th>
+                            <th class="py-3.5 px-4 whitespace-nowrap">Status</th>
+                            <th class="py-3.5 px-4 text-right whitespace-nowrap">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="orderTableBody" class="divide-y divide-slate-200 text-sm">
+                        <!-- Baris data dirender lewat JavaScript -->
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Empty State -->
+            <div id="emptyState" class="hidden py-12 px-4 text-center">
+                <div class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-slate-100 text-slate-400 mb-3">
+                    <i data-lucide="inbox" class="w-6 h-6"></i>
+                </div>
+                <h3 class="text-sm font-semibold text-slate-900">Tidak ada Job Order ditemukan</h3>
+                <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">Coba ubah kata kunci pencarian/filter Anda, unggah file Excel/CSV, atau buat Job Order baru.</p>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-slate-200 py-4 mt-8">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2">
+            <p>Sistem Manajemen Job Order &bull; Data tersimpan otomatis di browser (LocalStorage)</p>
+            <p id="recordCountInfo">Menampilkan 0 data</p>
+        </div>
+    </footer>
+
+    <!-- =====================================================================
+         MODAL 1: FORM TAMBAH / EDIT JOB ORDER
+    ====================================================================== -->
+    <div id="formModal" class="fixed inset-0 z-40 hidden bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl overflow-hidden my-auto">
+            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                <h3 id="modalTitle" class="text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <i data-lucide="file-plus" class="w-5 h-5 text-blue-600"></i>
+                    <span>Tambah Job Order Baru</span>
+                </h3>
+                <button onclick="closeFormModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-200/60 transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form id="joForm" onsubmit="saveJobOrder(event)" class="p-6 space-y-4">
+                <input type="hidden" id="editId">
+                
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">No. Job Order *</label>
+                        <input type="text" id="inputNoJo" required class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-mono" placeholder="JO-2026-001">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Tanggal Order *</label>
+                        <input type="date" id="inputTanggal" required class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Klien / Departemen *</label>
+                        <input type="text" id="inputKlien" required class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Contoh: Dept. Produksi / PT Maju">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">PIC / Teknisi *</label>
+                        <input type="text" id="inputPic" required class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Nama penanggung jawab">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Jenis Pekerjaan / Deskripsi Item *</label>
+                    <input type="text" id="inputPekerjaan" required class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Contoh: Perbaikan Panel Listrik Utama & Kalibrasi Sensor">
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Prioritas</label>
+                        <select id="inputPrioritas" class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white">
+                            <option value="Normal">Normal</option>
+                            <option value="High">High</option>
+                            <option value="Urgent">Urgent</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Deadline *</label>
+                        <input type="date" id="inputDeadline" required class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Status</label>
+                        <select id="inputStatus" class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white">
+                            <option value="Pending">Pending</option>
+                            <option value="On Progress">On Progress</option>
+                            <option value="Selesai">Selesai</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Catatan / Spesifikasi Tambahan</label>
+                    <textarea id="inputCatatan" rows="3" class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Detail lokasi, kebutuhan sparepart, atau instruksi khusus..."></textarea>
+                </div>
+
+                <div class="pt-3 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                    <button type="button" onclick="closeFormModal()" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors">
+                        Batal
+                    </button>
+                    <button type="submit" class="px-5 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors">
+                        Simpan Job Order
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         MODAL 2: PREVIEW & CETAK SPK (SURAT PERINTAH KERJA)
+    ====================================================================== -->
+    <div id="printModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl overflow-hidden my-auto">
+            <!-- Header Modal (Tidak ikut tercetak) -->
+            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 no-print">
+                <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <i data-lucide="printer" class="w-5 h-5 text-blue-600"></i>
+                    <span>Pratinjau Surat Perintah Kerja (SPK)</span>
+                </h3>
+                <div class="flex items-center gap-2">
+                    <button onclick="window.print()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors">
+                        <i data-lucide="printer" class="w-4 h-4"></i>
+                        <span>Cetak / Simpan PDF</span>
+                    </button>
+                    <button onclick="closePrintModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-200/60">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Area Dokumen SPK (Yang akan tercetak) -->
+            <div id="printArea" class="p-8 bg-white text-slate-900">
+                <div class="border-b-2 border-slate-800 pb-4 mb-6 flex justify-between items-start">
+                    <div>
+                        <h2 class="text-xl font-bold uppercase tracking-wide text-slate-900">SURAT PERINTAH KERJA (SPK)</h2>
+                        <p class="text-xs text-slate-500 mt-0.5">Dokumen Resmi Penugasan & Pelaksanaan Job Order</p>
+                    </div>
+                    <div class="text-right">
+                        <span id="spkNoJo" class="font-mono text-base font-bold bg-slate-100 px-3 py-1 rounded border border-slate-300">JO-2026-001</span>
+                        <p class="text-xs text-slate-500 mt-1">Tgl Order: <span id="spkTanggal" class="font-medium text-slate-800">-</span></p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4 text-sm mb-6 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                    <div>
+                        <p class="text-xs text-slate-500 uppercase">Klien / Departemen Pemohon</p>
+                        <p id="spkKlien" class="font-semibold text-slate-900 mt-0.5">-</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-slate-500 uppercase">PIC / Teknisi Pelaksana</p>
+                        <p id="spkPic" class="font-semibold text-slate-900 mt-0.5">-</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-slate-500 uppercase">Tingkat Prioritas</p>
+                        <p id="spkPrioritas" class="font-semibold text-slate-900 mt-0.5">-</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-slate-500 uppercase">Target Selesai (Deadline)</p>
+                        <p id="spkDeadline" class="font-semibold text-slate-900 mt-0.5">-</p>
+                    </div>
+                </div>
+
+                <div class="mb-6">
+                    <h4 class="text-xs font-bold uppercase text-slate-500 mb-2">Deskripsi Pekerjaan / Item Order</h4>
+                    <div class="p-4 border border-slate-300 rounded-xl bg-white">
+                        <p id="spkPekerjaan" class="font-semibold text-base text-slate-900">-</p>
+                        <div class="mt-3 pt-3 border-t border-slate-100">
+                            <p class="text-xs text-slate-500 mb-1">Catatan & Spesifikasi:</p>
+                            <p id="spkCatatan" class="text-sm text-slate-700 whitespace-pre-line">-</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mb-8 flex items-center justify-between text-xs bg-slate-50 px-4 py-2.5 rounded-lg border border-slate-200">
+                    <span class="text-slate-600">Status Pengerjaan Saat Ini:</span>
+                    <span id="spkStatus" class="font-bold uppercase text-slate-900">-</span>
+                </div>
+
+                <!-- Kolom Tanda Tangan -->
+                <div class="grid grid-cols-3 gap-4 text-center text-xs pt-6 border-t border-slate-200">
+                    <div>
+                        <p class="text-slate-500 mb-14">Dibuat Oleh (Admin),</p>
+                        <div class="border-b border-slate-400 w-3/4 mx-auto"></div>
+                        <p class="mt-1 font-medium text-slate-700">Admin Operasional</p>
+                    </div>
+                    <div>
+                        <p class="text-slate-500 mb-14">Dikerjakan Oleh (PIC),</p>
+                        <div class="border-b border-slate-400 w-3/4 mx-auto"></div>
+                        <p id="spkSignPic" class="mt-1 font-medium text-slate-700">Teknisi</p>
+                    </div>
+                    <div>
+                        <p class="text-slate-500 mb-14">Disetujui / Diterima,</p>
+                        <div class="border-b border-slate-400 w-3/4 mx-auto"></div>
+                        <p class="mt-1 font-medium text-slate-700">Klien / Supervisor</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         MODAL 3: KONFIRMASI HAPUS (Pengganti confirm() bawaan browser)
+    ====================================================================== -->
+    <div id="deleteModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-6 text-center">
+            <div class="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto mb-4">
+                <i data-lucide="trash-2" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900">Hapus Job Order?</h3>
+            <p class="text-sm text-slate-500 mt-1">Apakah Anda yakin ingin menghapus <span id="deleteTargetName" class="font-semibold text-slate-800"></span>? Tindakan ini tidak dapat dibatalkan.</p>
+            <div class="mt-6 flex items-center justify-center gap-3">
+                <button onclick="closeDeleteModal()" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors">
+                    Batal
+                </button>
+                <button id="confirmDeleteBtn" class="px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-lg shadow-sm transition-colors">
+                    Ya, Hapus
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         JAVASCRIPT LOGIC
+    ====================================================================== -->
+    <script>
+        // Kunci penyimpanan di LocalStorage
+        const STORAGE_KEY = 'jo_management_data_v1';
+
+        // Data Contoh Awal yang Realistis
+        const SAMPLE_DATA = [
+            {
+                id: '1',
+                noJo: 'JO-2026-001',
+                tanggal: '2026-11-24',
+                klien: 'Dept. Produksi Line A',
+                pekerjaan: 'Preventive Maintenance & Kalibrasi Sensor Conveyor',
+                pic: 'Budi Santoso',
+                prioritas: 'Urgent',
+                deadline: '2026-11-27',
+                status: 'On Progress',
+                catatan: 'Pengecekan motor servo dan penggantian belt sensor optik pada jalur utama.'
+            },
+            {
+                id: '2',
+                noJo: 'JO-2026-002',
+                tanggal: '2026-11-25',
+                klien: 'PT Nusantara Logistik',
+                pekerjaan: 'Pengadaan & Instalasi 4 Unit Rak Heavy Duty Gudang',
+                pic: 'Andi Wijaya',
+                prioritas: 'High',
+                deadline: '2026-12-02',
+                status: 'Pending',
+                catatan: 'Material besi siku sudah tiba di gudang, menunggu jadwal kosong area loading.'
+            },
+            {
+                id: '3',
+                noJo: 'JO-2026-003',
+                tanggal: '2026-11-20',
+                klien: 'Divisi IT & Infrastruktur',
+                pekerjaan: 'Penarikan Kabel LAN Cat6 & Pemasangan Access Point Lt. 2',
+                pic: 'Rizky Pratama',
+                prioritas: 'Normal',
+                deadline: '2026-11-25',
+                status: 'Selesai',
+                catatan: 'Semua titik sudah ditest menggunakan LAN tester dan kecepatan stabil 1 Gbps.'
+            },
+            {
+                id: '4',
+                noJo: 'JO-2026-004',
+                tanggal: '2026-11-26',
+                klien: 'Gedung Utama / Facility',
+                pekerjaan: 'Perbaikan Kebocoran Pipa Chiller AC Central',
+                pic: 'Dedi Kurniawan',
+                prioritas: 'Urgent',
+                deadline: '2026-11-26',
+                status: 'On Progress',
+                catatan: 'Isolasi katup jalur B sedang dilakukan sebelum pengelasan sambungan pipa.'
+            }
+        ];
+
+        // State Global
+        let jobOrders = [];
+        let deleteTargetId = null;
+
+        // Inisialisasi saat halaman dimuat
+        document.addEventListener('DOMContentLoaded', () => {
+            loadData();
+            setupEventListeners();
+            renderAll();
+            lucide.createIcons();
+        });
+
+        // Muat data dari LocalStorage
+        function loadData() {
+            const saved = localStorage.getItem(STORAGE_KEY);
+            if (saved) {
+                try {
+                    jobOrders = JSON.parse(saved);
+                } catch (e) {
+                    jobOrders = [...SAMPLE_DATA];
+                }
+            } else {
+                jobOrders = [...SAMPLE_DATA];
+                saveToStorage();
+            }
+        }
+
+        // Simpan data ke LocalStorage
+        function saveToStorage() {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(jobOrders));
+        }
+
+        // Reset ke data contoh
+        function resetSampleData() {
+            jobOrders = [...SAMPLE_DATA];
+            saveToStorage();
+            renderAll();
+            showToast('Data berhasil dikembalikan ke contoh awal.', 'info');
+        }
+
+        // Setup Event Listeners (Search, Filter, Drag & Drop)
+        function setupEventListeners() {
+            document.getElementById('searchInput').addEventListener('input', renderTable);
+            document.getElementById('filterStatus').addEventListener('change', renderTable);
+            document.getElementById('filterPriority').addEventListener('change', renderTable);
+
+            // File Upload & Drag-n-Drop
+            const dropZone = document.getElementById('dropZone');
+            const fileInput = document.getElementById('fileInput');
+
+            dropZone.addEventListener('click', () => fileInput.click());
+
+            dropZone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropZone.classList.add('border-blue-500', 'bg-blue-50/70');
+            });
+
+            dropZone.addEventListener('dragleave', () => {
+                dropZone.classList.remove('border-blue-500', 'bg-blue-50/70');
+            });
+
+            dropZone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropZone.classList.remove('border-blue-500', 'bg-blue-50/70');
+                if (e.dataTransfer.files.length > 0) {
+                    handleFileUpload(e.dataTransfer.files[0]);
+                }
+            });
+
+            fileInput.addEventListener('change', (e) => {
+                if (e.target.files.length > 0) {
+                    handleFileUpload(e.target.files[0]);
+                    fileInput.value = ''; // Reset agar file yang sama bisa diupload ulang
+                }
+            });
+        }
+
+        // Render Semua Komponen (KPI + Tabel)
+        function renderAll() {
+            updateKPIs();
+            renderTable();
+        }
+
+        // Update Kartu KPI
+        function updateKPIs() {
+            const total = jobOrders.length;
+            const pending = jobOrders.filter(item => item.status === 'Pending').length;
+            const progress = jobOrders.filter(item => item.status === 'On Progress').length;
+            const done = jobOrders.filter(item => item.status === 'Selesai').length;
+
+            document.getElementById('kpiTotal').textContent = total;
+            document.getElementById('kpiPending').textContent = pending;
+            document.getElementById('kpiProgress').textContent = progress;
+            document.getElementById('kpiDone').textContent = done;
+        }
+
+        // Render Tabel List Order
+        function renderTable() {
+            const tbody = document.getElementById('orderTableBody');
+            const emptyState = document.getElementById('emptyState');
+            const searchQuery = document.getElementById('searchInput').value.toLowerCase().trim();
+            const statusFilter = document.getElementById('filterStatus').value;
+            const priorityFilter = document.getElementById('filterPriority').value;
+
+            const filtered = jobOrders.filter(jo => {
+                const matchSearch = 
+                    jo.noJo.toLowerCase().includes(searchQuery) ||
+                    jo.klien.toLowerCase().includes(searchQuery) ||
+                    jo.pekerjaan.toLowerCase().includes(searchQuery) ||
+                    jo.pic.toLowerCase().includes(searchQuery);
+                
+                const matchStatus = statusFilter === 'ALL' || jo.status === statusFilter;
+                const matchPriority = priorityFilter === 'ALL' || jo.prioritas === priorityFilter;
+
+                return matchSearch && matchStatus && matchPriority;
+            });
+
+            document.getElementById('recordCountInfo').textContent = `Menampilkan ${filtered.length} dari ${jobOrders.length} data`;
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            tbody.innerHTML = filtered.map(jo => {
+                // Styling Badge Prioritas
+                let priorityBadge = '';
+                if (jo.prioritas === 'Urgent') {
+                    priorityBadge = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700 border border-red-200">Urgent</span>';
+                } else if (jo.prioritas === 'High') {
+                    priorityBadge = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-orange-100 text-orange-700 border border-orange-200">High</span>';
+                } else {
+                    priorityBadge = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">Normal</span>';
+                }
+
+                // Styling Dropdown Status
+                let statusSelectStyle = 'bg-amber-50 text-amber-700 border-amber-300';
+                if (jo.status === 'On Progress') {
+                    statusSelectStyle = 'bg-indigo-50 text-indigo-700 border-indigo-300';
+                } else if (jo.status === 'Selesai') {
+                    statusSelectStyle = 'bg-emerald-50 text-emerald-700 border-emerald-300';
+                }
+
+                return `
+                    <tr class="hover:bg-slate-50/80 transition-colors">
+                        <td class="py-3.5 px-4 whitespace-nowrap">
+                            <div class="font-mono font-semibold text-blue-600 text-xs sm:text-sm">${escapeHtml(jo.noJo)}</div>
+                            <div class="text-xs text-slate-400 mt-0.5">${formatDateIndo(jo.tanggal)}</div>
+                        </td>
+                        <td class="py-3.5 px-4">
+                            <div class="font-medium text-slate-900">${escapeHtml(jo.klien)}</div>
+                        </td>
+                        <td class="py-3.5 px-4 max-w-xs">
+                            <div class="font-medium text-slate-800 line-clamp-2" title="${escapeHtml(jo.pekerjaan)}">${escapeHtml(jo.pekerjaan)}</div>
+                            ${jo.catatan ? `<div class="text-xs text-slate-400 truncate mt-0.5" title="${escapeHtml(jo.catatan)}">${escapeHtml(jo.catatan)}</div>` : ''}
+                        </td>
+                        <td class="py-3.5 px-4 whitespace-nowrap">
+                            <div class="flex items-center gap-2">
+                                <div class="w-6 h-6 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-xs font-bold shrink-0">
+                                    ${escapeHtml(jo.pic.charAt(0).toUpperCase())}
+                                </div>
+                                <span class="text-slate-700 text-xs sm:text-sm">${escapeHtml(jo.pic)}</span>
+                            </div>
+                        </td>
+                        <td class="py-3.5 px-4 whitespace-nowrap">
+                            ${priorityBadge}
+                        </td>
+                        <td class="py-3.5 px-4 whitespace-nowrap text-xs sm:text-sm text-slate-600">
+                            ${formatDateIndo(jo.deadline)}
+                        </td>
+                        <td class="py-3.5 px-4 whitespace-nowrap">
+                            <select onchange="quickChangeStatus('${jo.id}', this.value)" class="text-xs font-semibold rounded-lg px-2.5 py-1.5 border cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 ${statusSelectStyle}">
+                                <option value="Pending" ${jo.status === 'Pending' ? 'selected' : ''}>Pending</option>
+                                <option value="On Progress" ${jo.status === 'On Progress' ? 'selected' : ''}>On Progress</option>
+                                <option value="Selesai" ${jo.status === 'Selesai' ? 'selected' : ''}>Selesai</option>
+                            </select>
+                        </td>
+                        <td class="py-3.5 px-4 whitespace-nowrap text-right">
+                            <div class="inline-flex items-center gap-1">
+                                <button onclick="openPrintModal('${jo.id}')" class="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Cetak SPK">
+                                    <i data-lucide="printer" class="w-4 h-4"></i>
+                                </button>
+                                <button onclick="openFormModal('${jo.id}')" class="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors" title="Edit Order">
+                                    <i data-lucide="edit-3" class="w-4 h-4"></i>
+                                </button>
+                                <button onclick="openDeleteModal('${jo.id}')" class="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Hapus Order">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        // Ubah Status Langsung dari Tabel
+        function quickChangeStatus(id, newStatus) {
+            const index = jobOrders.findIndex(item => item.id === id);
+            if (index !== -1) {
+                jobOrders[index].status = newStatus;
+                saveToStorage();
+                renderAll();
+                showToast(`Status ${jobOrders[index].noJo} diubah menjadi "${newStatus}"`, 'success');
+            }
+        }
+
+        // =====================================================================
+        // LOGIKA UPLOAD & PARSING EXCEL / CSV (MENGGUNAKAN SHEETJS)
+        // =====================================================================
+        function handleFileUpload(file) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    
+                    // Ambil sheet pertama
+                    const firstSheetName = workbook.SheetNames[0];
+                    const worksheet = workbook.Sheets[firstSheetName];
+                    
+                    // Konversi ke JSON
+                    const rawRows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+
+                    if (rawRows.length === 0) {
+                        showToast('File kosong atau tidak memiliki baris data.', 'error');
+                        return;
+                    }
+
+                    let importedCount = 0;
+                    const todayStr = new Date().toISOString().split('T')[0];
+
+                    rawRows.forEach((row, idx) => {
+                        // Normalisasi kunci kolom agar fleksibel membaca berbagai variasi header
+                        const normRow = {};
+                        Object.keys(row).forEach(k => {
+                            normRow[k.toLowerCase().trim()] = row[k];
+                        });
+
+                        const pekerjaan = normRow['jenis pekerjaan'] || normRow['pekerjaan'] || normRow['item'] || normRow['deskripsi'] || '';
+                        const klien = normRow['klien'] || normRow['nama klien'] || normRow['departemen'] || normRow['klien / departemen'] || 'Umum';
+
+                        // Lewati baris jika tidak ada deskripsi pekerjaan sama sekali
+                        if (!String(pekerjaan).trim()) return;
+
+                        const noJoRaw = normRow['no. jo'] || normRow['no jo'] || normRow['nomor jo'] || generateNextJoNumber(importedCount + 1);
+                        const tanggalRaw = parseExcelDate(normRow['tanggal'] || normRow['tanggal order']) || todayStr;
+                        const deadlineRaw = parseExcelDate(normRow['deadline'] || normRow['target selesai']) || todayStr;
+                        const picRaw = normRow['pic'] || normRow['teknisi'] || normRow['pic / teknisi'] || 'Belum Ditentukan';
+                        
+                        // Validasi Prioritas
+                        let prioRaw = String(normRow['prioritas'] || 'Normal').trim();
+                        if (!['Normal', 'High', 'Urgent'].includes(prioRaw)) prioRaw = 'Normal';
+
+                        // Validasi Status
+                        let statusRaw = String(normRow['status'] || 'Pending').trim();
+                        if (!['Pending', 'On Progress', 'Selesai'].includes(statusRaw)) statusRaw = 'Pending';
+
+                        const catatanRaw = normRow['catatan'] || normRow['keterangan'] || '';
+
+                        jobOrders.unshift({
+                            id: Date.now().toString() + '-' + idx + '-' + Math.random().toString(36).substr(2, 5),
+                            noJo: String(noJoRaw).trim(),
+                            tanggal: tanggalRaw,
+                            klien: String(klien).trim(),
+                            pekerjaan: String(pekerjaan).trim(),
+                            pic: String(picRaw).trim(),
+                            prioritas: prioRaw,
+                            deadline: deadlineRaw,
+                            status: statusRaw,
+                            catatan: String(catatanRaw).trim()
+                        });
+
+                        importedCount++;
+                    });
+
+                    if (importedCount > 0) {
+                        saveToStorage();
+                        renderAll();
+                        showToast(`Berhasil mengimpor ${importedCount} Job Order dari file!`, 'success');
+                    } else {
+                        showToast('Format kolom tidak dikenali. Silakan gunakan tombol "Download Contoh Template".', 'error');
+                    }
+
+                } catch (err) {
+                    console.error(err);
+                    showToast('Gagal membaca file. Pastikan format file .xlsx, .xls, atau .csv valid.', 'error');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        // Helper konversi tanggal Excel (bisa berupa serial number atau string YYYY-MM-DD)
+        function parseExcelDate(val) {
+            if (!val) return null;
+            if (typeof val === 'number') {
+                // Excel serial date
+                const utcDays = Math.floor(val - 25569);
+                const dateObj = new Date(utcDays * 86400 * 1000);
+                return dateObj.toISOString().split('T')[0];
+            }
+            const str = String(val).trim();
+            if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+            const parsed = new Date(str);
+            if (!isNaN(parsed.getTime())) {
+                return parsed.toISOString().split('T')[0];
+            }
+            return null;
+        }
+
+        // Download Contoh Template Excel (.xlsx)
+        function downloadTemplate() {
+            const templateData = [
+                {
+                    'No. JO': 'JO-2026-101',
+                    'Tanggal Order': '2026-11-26',
+                    'Klien / Departemen': 'Dept. Engineering',
+                    'Jenis Pekerjaan': 'Penggantian Bearing Pompa Utama Gedung B',
+                    'PIC / Teknisi': 'Hendra Setiawan',
+                    'Prioritas': 'High',
+                    'Deadline': '2026-11-30',
+                    'Status': 'Pending',
+                    'Catatan': 'Bawa kunci pas ukuran 24 dan pelumas khusus'
+                },
+                {
+                    'No. JO': 'JO-2026-102',
+                    'Tanggal Order': '2026-11-26',
+                    'Klien / Departemen': 'PT Mitra Sejahtera',
+                    'Jenis Pekerjaan': 'Instalasi Panel Kontrol & Uji Beban',
+                    'PIC / Teknisi': 'Budi Santoso',
+                    'Prioritas': 'Urgent',
+                    'Deadline': '2026-11-28',
+                    'Status': 'On Progress',
+                    'Catatan': 'Koordinasi dengan kepala keamanan sebelum pemadaman listrik'
+                }
+            ];
+
+            const worksheet = XLSX.utils.json_to_sheet(templateData);
+            // Atur lebar kolom agar rapi saat dibuka di Excel
+            worksheet['!cols'] = [
+                { wch: 15 }, { wch: 15 }, { wch: 22 }, { wch: 40 },
+                { wch: 18 }, { wch: 12 }, { wch: 15 }, { wch: 14 }, { wch: 35 }
+            ];
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, 'Template_Job_Order');
+            XLSX.writeFile(workbook, 'Template_Job_Order.xlsx');
+            showToast('Template Excel berhasil diunduh.', 'info');
+        }
+
+        // Export Seluruh Data Saat Ini ke Excel (.xlsx)
+        function exportToExcel() {
+            if (jobOrders.length === 0) {
+                showToast('Tidak ada data untuk diekspor.', 'error');
+                return;
+            }
+
+            const exportData = jobOrders.map(jo => ({
+                'No. JO': jo.noJo,
+                'Tanggal Order': jo.tanggal,
+                'Klien / Departemen': jo.klien,
+                'Jenis Pekerjaan': jo.pekerjaan,
+                'PIC / Teknisi': jo.pic,
+                'Prioritas': jo.prioritas,
+                'Deadline': jo.deadline,
+                'Status': jo.status,
+                'Catatan': jo.catatan
+            }));
+
+            const worksheet = XLSX.utils.json_to_sheet(exportData);
+            worksheet['!cols'] = [
+                { wch: 15 }, { wch: 15 }, { wch: 22 }, { wch: 40 },
+                { wch: 18 }, { wch: 12 }, { wch: 15 }, { wch: 14 }, { wch: 35 }
+            ];
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, 'List_Job_Order');
+            const dateStamp = new Date().toISOString().split('T')[0];
+            XLSX.writeFile(workbook, `Rekap_Job_Order_${dateStamp}.xlsx`);
+            showToast('Data berhasil diekspor ke Excel!', 'success');
+        }
+
+        // =====================================================================
+        // MODAL TAMBAH / EDIT JOB ORDER
+        // =====================================================================
+        function generateNextJoNumber(offset = 1) {
+            const year = new Date().getFullYear();
+            const nextNum = jobOrders.length + offset;
+            return `JO-${year}-${String(nextNum).padStart(3, '0')}`;
+        }
+
+        function openFormModal(id = null) {
+            const modal = document.getElementById('formModal');
+            const title = document.getElementById('modalTitle');
+            const form = document.getElementById('joForm');
+            form.reset();
+
+            if (id) {
+                const jo = jobOrders.find(item => item.id === id);
+                if (!jo) return;
+                title.innerHTML = `<i data-lucide="edit-3" class="w-5 h-5 text-amber-600"></i><span>Edit Job Order (${escapeHtml(jo.noJo)})</span>`;
+                document.getElementById('editId').value = jo.id;
+                document.getElementById('inputNoJo').value = jo.noJo;
+                document.getElementById('inputTanggal').value = jo.tanggal;
+                document.getElementById('inputKlien').value = jo.klien;
+                document.getElementById('inputPic').value = jo.pic;
+                document.getElementById('inputPekerjaan').value = jo.pekerjaan;
+                document.getElementById('inputPrioritas').value = jo.prioritas;
+                document.getElementById('inputDeadline').value = jo.deadline;
+                document.getElementById('inputStatus').value = jo.status;
+                document.getElementById('inputCatatan').value = jo.catatan;
+            } else {
+                title.innerHTML = `<i data-lucide="file-plus" class="w-5 h-5 text-blue-600"></i><span>Tambah Job Order Baru</span>`;
+                document.getElementById('editId').value = '';
+                document.getElementById('inputNoJo').value = generateNextJoNumber();
+                const today = new Date().toISOString().split('T')[0];
+                document.getElementById('inputTanggal').value = today;
+                document.getElementById('inputDeadline').value = today;
+            }
+
+            modal.classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeFormModal() {
+            document.getElementById('formModal').classList.add('hidden');
+        }
+
+        function saveJobOrder(event) {
+            event.preventDefault();
+            const editId = document.getElementById('editId').value;
+            const payload = {
+                noJo: document.getElementById('inputNoJo').value.trim(),
+                tanggal: document.getElementById('inputTanggal').value,
+                klien: document.getElementById('inputKlien').value.trim(),
+                pic: document.getElementById('inputPic').value.trim(),
+                pekerjaan: document.getElementById('inputPekerjaan').value.trim(),
+                prioritas: document.getElementById('inputPrioritas').value,
+                deadline: document.getElementById('inputDeadline').value,
+                status: document.getElementById('inputStatus').value,
+                catatan: document.getElementById('inputCatatan').value.trim()
+            };
+
+            if (editId) {
+                const idx = jobOrders.findIndex(item => item.id === editId);
+                if (idx !== -1) {
+                    jobOrders[idx] = { ...jobOrders[idx], ...payload };
+                    showToast(`Job Order ${payload.noJo} berhasil diperbarui.`, 'success');
+                }
+            } else {
+                jobOrders.unshift({
+                    id: Date.now().toString(),
+                    ...payload
+                });
+                showToast(`Job Order ${payload.noJo} berhasil ditambahkan.`, 'success');
+            }
+
+            saveToStorage();
+            renderAll();
+            closeFormModal();
+        }
+
+        // =====================================================================
+        // MODAL PRINT SPK
+        // =====================================================================
+        function openPrintModal(id) {
+            const jo = jobOrders.find(item => item.id === id);
+            if (!jo) return;
+
+            document.getElementById('spkNoJo').textContent = jo.noJo;
+            document.getElementById('spkTanggal').textContent = formatDateIndo(jo.tanggal);
+            document.getElementById('spkKlien').textContent = jo.klien;
+            document.getElementById('spkPic').textContent = jo.pic;
+            document.getElementById('spkPrioritas').textContent = jo.prioritas;
+            document.getElementById('spkDeadline').textContent = formatDateIndo(jo.deadline);
+            document.getElementById('spkPekerjaan').textContent = jo.pekerjaan;
+            document.getElementById('spkCatatan').textContent = jo.catatan || 'Tidak ada catatan tambahan.';
+            document.getElementById('spkStatus').textContent = jo.status;
+            document.getElementById('spkSignPic').textContent = jo.pic;
+
+            document.getElementById('printModal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closePrintModal() {
+            document.getElementById('printModal').classList.add('hidden');
+        }
+
+        // =====================================================================
+        // MODAL HAPUS DATA
+        // =====================================================================
+        function openDeleteModal(id) {
+            const jo = jobOrders.find(item => item.id === id);
+            if (!jo) return;
+            deleteTargetId = id;
+            document.getElementById('deleteTargetName').textContent = `${jo.noJo} (${jo.klien})`;
+            document.getElementById('deleteModal').classList.remove('hidden');
+
+            document.getElementById('confirmDeleteBtn').onclick = () => {
+                jobOrders = jobOrders.filter(item => item.id !== deleteTargetId);
+                saveToStorage();
+                renderAll();
+                closeDeleteModal();
+                showToast('Job Order berhasil dihapus.', 'info');
+            };
+        }
+
+        function closeDeleteModal() {
+            document.getElementById('deleteModal').classList.add('hidden');
+            deleteTargetId = null;
+        }
+
+        // =====================================================================
+        // UTILITAS (FORMAT TANGGAL, ESCAPE HTML, TOAST NOTIFICATION)
+        // =====================================================================
+        function formatDateIndo(dateStr) {
+            if (!dateStr) return '-';
+            const parts = dateStr.split('-');
+            if (parts.length !== 3) return dateStr;
+            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+            const monthIdx = parseInt(parts[1], 10) - 1;
+            return `${parts[2]} ${months[monthIdx] || parts[1]} ${parts[0]}`;
+        }
+
+        function escapeHtml(text) {
+            if (text === null || text === undefined) return '';
+            return String(text)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            
+            let bgClass = 'bg-slate-800 text-white';
+            let iconName = 'info';
+            if (type === 'success') {
+                bgClass = 'bg-emerald-600 text-white';
+                iconName = 'check-circle';
+            } else if (type === 'error') {
+                bgClass = 'bg-red-600 text-white';
+                iconName = 'alert-circle';
+            }
+
+            toast.className = `${bgClass} px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5 text-xs sm:text-sm font-medium transform transition-all duration-300 translate-y-2 opacity-0 pointer-events-auto`;
+            toast.innerHTML = `<i data-lucide="${iconName}" class="w-4 h-4 shrink-0"></i><span>${escapeHtml(message)}</span>`;
+            
+            container.appendChild(toast);
+            lucide.createIcons();
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-2', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+    </script>
+</body>
+</html>
